@@ -17,6 +17,7 @@ export default function Navbar({ hideProfileIcon = false }: NavbarProps) {
   const currentPath = location.pathname;
   const { user } = useAuth();
   const { data: isSuperAdmin } = useSuperAdminRole(user?.uid);
+  const showAdminLink = Boolean(user && isSuperAdmin === true);
   const avatarUrl = useAvatarUrl(user?.photoURL, user?.uid || '');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   
@@ -74,7 +75,7 @@ export default function Navbar({ hideProfileIcon = false }: NavbarProps) {
           >
             About
           </Link>
-          {isSuperAdmin && (
+          {showAdminLink && (
             <Link
               to="/admin"
               className={`font-medium transition-colors ${
@@ -86,7 +87,7 @@ export default function Navbar({ hideProfileIcon = false }: NavbarProps) {
               Admin
             </Link>
           )}
-          {!isSuperAdmin && (
+          {!showAdminLink && (
             <Link
               to="/raise-issue"
               className={`font-medium transition-colors ${
@@ -167,7 +168,7 @@ export default function Navbar({ hideProfileIcon = false }: NavbarProps) {
             >
               About IssueHive
             </Link>
-            {isSuperAdmin && (
+            {showAdminLink && (
               <Link
                 to="/admin"
                 onClick={() => setMobileMenuOpen(false)}
@@ -180,7 +181,7 @@ export default function Navbar({ hideProfileIcon = false }: NavbarProps) {
                 College Admin
               </Link>
             )}
-            {!isSuperAdmin && (
+            {!showAdminLink && (
               <Link
                 to="/raise-issue"
                 onClick={() => setMobileMenuOpen(false)}
