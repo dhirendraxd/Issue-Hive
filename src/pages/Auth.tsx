@@ -5,8 +5,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
-import { signIn, signInWithGoogle, signUp } from '@/integrations/firebase';
-import { isFirebaseConfigured } from '@/integrations/firebase/config';
+import { signIn, signInWithGoogle, signOut, signUp } from '@/integrations/firebase';
+import { db, isFirebaseConfigured } from '@/integrations/firebase/config';
+import { doc, getDoc } from 'firebase/firestore';
 import { toast } from 'sonner';
 import { GoogleIcon, Loader2, Mail } from "@/components/icons/IconifyIcons";
 import ParticlesBackground from '@/components/ParticlesBackground';
@@ -20,6 +21,7 @@ interface FirebaseError {
 
 export default function Auth() {
   const [isLogin, setIsLogin] = useState(true);
+  const [isAdminLogin, setIsAdminLogin] = useState(false);
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -59,6 +61,29 @@ export default function Auth() {
 
       const uid = cred.user?.uid;
       if (!uid) throw new Error('Could not determine user');
+
+      if (isAdminLogin && isLogin) {
+        if (!db) throw new Error('Firebase is not configured');
+
+        let isAllowlistedAdmin: boolean;
+        try {
+          const adminDoc = await getDoc(doc(db, 'admins', uid));
+          isAllowlistedAdmin = adminDoc.exists();
+        } catch (error) {
+          await signOut();
+          throw error;
+        }
+
+        if (!isAllowlistedAdmin) {
+          await signOut();
+          toast.error('This account is not authorized for college admin access.');
+          return;
+        }
+
+        toast.success('College admin signed in');
+        navigate('/admin', { replace: true });
+        return;
+      }
 
       if (!isLogin) {
         const isNewUser = cred.user.metadata.creationTime === cred.user.metadata.lastSignInTime;
@@ -148,39 +173,76 @@ export default function Auth() {
         <Card className="w-full max-w-md border-white/40 shadow-xl bg-white/80 backdrop-blur-xl mx-auto">
           <CardHeader className="space-y-1 text-center">
             <CardTitle className="text-xl sm:text-2xl font-semibold tracking-tight">
-              {isLogin ? 'Welcome Back' : 'Create Account'}
+              {isAdminLogin ? 'College Admin Sign In' : isLogin ? 'Welcome Back' : 'Create Account'}
             </CardTitle>
             <CardDescription className="text-sm">
-              {isLogin 
+              {isAdminLogin
+                ? 'Sign in with the pre-authorized admin account.'
+                : isLogin
                 ? 'Sign in to access your dashboard' 
                 : 'Join IssueHive to report and track issues'}
             </CardDescription>
           </CardHeader>
           
           <CardContent className="space-y-4">
-            {/* Google Sign In */}
-            <Button
-              variant="outline"
-              className="w-full h-11 border-gray-300 hover:bg-gray-50"
-              onClick={handleGoogleAuth}
-              disabled={loading || !isFirebaseConfigured}
-            >
-              {loading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <>
-                    <GoogleIcon className="mr-2 h-5 w-5" />
-                  Continue with Google
-                </>
-              )}
-            </Button>
+            <div className="grid grid-cols-2 rounded-lg border bg-stone-100 p-1" role="tablist" aria-label="Account type">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!isAdminLogin}
+                onClick={() => {
+                  setIsAdminLogin(false);
+                  setIsLogin(true);
+                  setPassword('');
+                  setConfirmPassword('');
+                }}
+                className={`rounded-md px-3 py-2 text-sm font-medium transition-colors ${!isAdminLogin ? 'bg-white shadow-sm' : 'text-muted-foreground'}`}
+                disabled={loading}
+              >
+                Student
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={isAdminLogin}
+                onClick={() => {
+                  setIsAdminLogin(true);
+                  setIsLogin(true);
+                  setPassword('');
+                  setConfirmPassword('');
+                }}
+                className={`rounded-md px-3 py-2 text-sm font-medium transition-colors ${isAdminLogin ? 'bg-white shadow-sm' : 'text-muted-foreground'}`}
+                disabled={loading}
+              >
+                College admin
+              </button>
+            </div>
 
-            <div className="relative">
+            {/* Google Sign In */}
+            {!isAdminLogin && (
+              <Button
+                variant="outline"
+                className="w-full h-11 border-gray-300 hover:bg-gray-50"
+                onClick={handleGoogleAuth}
+                disabled={loading || !isFirebaseConfigured}
+              >
+                {loading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <>
+                      <GoogleIcon className="mr-2 h-5 w-5" />
+                    Continue with Google
+                  </>
+                )}
+              </Button>
+            )}
+
+            {!isAdminLogin && <div className="relative">
               <Separator />
               <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-white px-2 text-xs text-muted-foreground">
                 {isFirebaseConfigured ? 'or continue with email' : 'Firebase not configured'}
               </span>
-            </div>
+            </div>}
 
             {/* Email/Password Form */}
             <form onSubmit={handleEmailAuth} className="space-y-4">
@@ -216,7 +278,7 @@ export default function Auth() {
                 />
               </div>
 
-              {!isLogin && (
+              {!isLogin && !isAdminLogin && (
                 <div className="space-y-2">
                   <Label htmlFor="confirmPassword">Confirm Password</Label>
                   <Input
@@ -240,6 +302,8 @@ export default function Auth() {
               >
                 {loading ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
+                ) :                 isAdminLogin ? (
+                  'Sign In as Admin'
                 ) : isLogin ? (
                   'Sign In'
                 ) : (
@@ -249,7 +313,7 @@ export default function Auth() {
             </form>
 
             {/* Toggle Login/Signup */}
-            <div className="text-center text-sm">
+            {!isAdminLogin && <div className="text-center text-sm">
               <button
                 type="button"
                 onClick={() => {
@@ -272,7 +336,7 @@ export default function Auth() {
                   </>
                 )}
               </button>
-            </div>
+            </div>}
 
             {/* Back to home */}
             <div className="text-center pt-2">
