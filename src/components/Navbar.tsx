@@ -6,6 +6,7 @@ import { getUserAvatarUrl } from '@/lib/avatar';
 import { useAvatarUrl } from '@/hooks/use-avatar-url';
 import { Menu, X } from "@/components/icons/IconifyIcons";
 import { useState } from "react";
+import { useSuperAdminRole } from "@/hooks/use-super-admin";
 
 interface NavbarProps {
   hideProfileIcon?: boolean;
@@ -15,6 +16,7 @@ export default function Navbar({ hideProfileIcon = false }: NavbarProps) {
   const location = useLocation();
   const currentPath = location.pathname;
   const { user } = useAuth();
+  const { data: isSuperAdmin } = useSuperAdminRole(user?.uid);
   const avatarUrl = useAvatarUrl(user?.photoURL, user?.uid || '');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   
@@ -72,16 +74,30 @@ export default function Navbar({ hideProfileIcon = false }: NavbarProps) {
           >
             About
           </Link>
-          <Link
-            to="/raise-issue"
-            className={`font-medium transition-colors ${
-              isActive('/raise-issue')
-                ? 'text-black border-b-2 border-orange-500'
-                : 'text-black/70 hover:text-black'
-            }`}
-          >
-            Raise Issue
-          </Link>
+          {isSuperAdmin && (
+            <Link
+              to="/admin"
+              className={`font-medium transition-colors ${
+                isActive('/admin')
+                  ? 'text-black border-b-2 border-orange-500'
+                  : 'text-black/70 hover:text-black'
+              }`}
+            >
+              Admin
+            </Link>
+          )}
+          {!isSuperAdmin && (
+            <Link
+              to="/raise-issue"
+              className={`font-medium transition-colors ${
+                isActive('/raise-issue')
+                  ? 'text-black border-b-2 border-orange-500'
+                  : 'text-black/70 hover:text-black'
+              }`}
+            >
+              Raise Issue
+            </Link>
+          )}
         </nav>
 
         {/* Right side: Auth + Mobile Menu Toggle */}
@@ -151,17 +167,32 @@ export default function Navbar({ hideProfileIcon = false }: NavbarProps) {
             >
               About IssueHive
             </Link>
-            <Link
-              to="/raise-issue"
-              onClick={() => setMobileMenuOpen(false)}
-              className={`px-4 py-3 rounded-lg font-medium transition-colors ${
-                isActive('/raise-issue')
-                  ? 'bg-orange-500 text-white'
-                  : 'text-black/70 hover:bg-gray-100'
-              }`}
-            >
-              Raise Issue
-            </Link>
+            {isSuperAdmin && (
+              <Link
+                to="/admin"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`px-4 py-3 rounded-lg font-medium transition-colors ${
+                  isActive('/admin')
+                    ? 'bg-orange-500 text-white'
+                    : 'text-black/70 hover:bg-gray-100'
+                }`}
+              >
+                College Admin
+              </Link>
+            )}
+            {!isSuperAdmin && (
+              <Link
+                to="/raise-issue"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`px-4 py-3 rounded-lg font-medium transition-colors ${
+                  isActive('/raise-issue')
+                    ? 'bg-orange-500 text-white'
+                    : 'text-black/70 hover:bg-gray-100'
+                }`}
+              >
+                Raise Issue
+              </Link>
+            )}
             {!user && (
               <Link
                 to="/auth"

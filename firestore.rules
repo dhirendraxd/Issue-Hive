@@ -7,6 +7,25 @@ service cloud.firestore {
     function isSignedIn() {
       return request.auth != null;
     }
+
+    function isSuperAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isActiveUser() {
+      return isSignedIn()
+        && (!exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isSuspended != true);
+    }
+
+    function isActiveMember() {
+      return isActiveUser() && !isSuperAdmin();
+    }
+
+    function canReadPlatform() {
+      return !isSignedIn() || isActiveUser() || isSuperAdmin();
+    }
     
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
@@ -17,6 +36,12 @@ service cloud.firestore {
     function isFollowerOf(userId) {
       return isSignedIn() && exists(/databases/$(database)/documents/users/$(userId)/followers/$(request.auth.uid));
     }
+
+    // Admin records are provisioned out-of-band by a trusted project owner.
+    match /admins/{adminId} {
+      allow read: if isSuperAdmin() || (isSignedIn() && request.auth.uid == adminId);
+      allow write: if false;
+    }
     
     // Issues collection
     match /issues/{issueId} {
@@ -24,7 +49,9 @@ service cloud.firestore {
       // public: everyone
       // private: owner, or followers if showPrivateToFollowers == true
       // draft: owner only
-      allow read: if (
+      allow read: if canReadPlatform() && (
+          isSuperAdmin()
+          ||
           // Legacy documents without visibility field treated as public
           !('visibility' in resource.data)
           || resource.data.visibility == 'public'
@@ -37,7 +64,7 @@ service cloud.firestore {
         );
       
       // Only authenticated users can create issues
-      allow create: if isSignedIn() 
+      allow create: if isActiveMember()
         && request.resource.data.keys().hasAll(['title', 'description', 'category', 'status', 'votes', 'createdBy'])
         && request.resource.data.votes == 0
         && request.resource.data.status == 'received'
@@ -48,7 +75,7 @@ service cloud.firestore {
       
       // Authenticated users can update issues
       // Owner-only for status/visibility/resolution/progress; votes can be updated by vote logic
-      allow update: if isSignedIn() && (
+      allow update: if isActiveMember() && (
         // Owner-only changes
         (isOwner(resource.data.createdBy) && (
           (request.resource.data.status in ['received','in_progress','resolved'])
@@ -63,47 +90,63 @@ service cloud.firestore {
       );
       
       // Only owners can delete their issues
-      allow delete: if isOwner(resource.data.createdBy);
+      allow delete: if isActiveMember() && isOwner(resource.data.createdBy);
       
       // Votes subcollection - tracks individual user votes
       match /votes/{userId} {
         // Anyone can read votes to see who voted
-        allow read: if true;
+        allow read: if canReadPlatform();
         
         // Users can only create/update their own vote
         // Can vote on issues they don't own, OR on anonymous issues (even if they own it)
-        allow create, update: if isSignedIn() 
+        allow create, update: if isActiveMember()
           && request.auth.uid == userId
           && (get(/databases/$(database)/documents/issues/$(issueId)).data.anonymous == true
               || get(/databases/$(database)/documents/issues/$(issueId)).data.createdBy != request.auth.uid)
           && request.resource.data.vote in [-1, 1];
         
         // Users can delete their own vote
-        allow delete: if isSignedIn() && request.auth.uid == userId;
+        allow delete: if isActiveMember() && request.auth.uid == userId;
       }
     }
     
     // Users collection (for user profiles)
     match /users/{userId} {
       // Anyone can read user profiles
-      allow read: if true;
-      
-      // Users can only write their own profile
-      allow write: if isOwner(userId);
+      allow read: if canReadPlatform() || isOwner(userId);
+
+      // Only a super admin can change verification or suspension fields.
+      allow create: if (isActiveMember() || isSuperAdmin()) && isOwner(userId)
+        && !request.resource.data.keys().hasAny([
+          'isVerified', 'verifiedAt', 'verifiedBy',
+          'isSuspended', 'suspendedAt', 'suspendedBy', 'suspensionReason'
+        ]);
+      allow update: if (isSuperAdmin()
+          && !exists(/databases/$(database)/documents/admins/$(userId))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'isVerified', 'verifiedAt', 'verifiedBy',
+            'isSuspended', 'suspendedAt', 'suspendedBy', 'suspensionReason'
+          ]))
+        || (isActiveMember() && isOwner(userId)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'isVerified', 'verifiedAt', 'verifiedBy',
+            'isSuspended', 'suspendedAt', 'suspendedBy', 'suspensionReason'
+          ]));
+      allow delete: if isActiveMember() && isOwner(userId);
 
       // Followers subcollection
       match /followers/{followerId} {
-        allow read: if true;
-        allow create: if isSignedIn() && request.auth.uid == followerId;
-        allow delete: if isSignedIn() && request.auth.uid == followerId;
+        allow read: if canReadPlatform();
+        allow create: if isActiveMember() && request.auth.uid == followerId;
+        allow delete: if isActiveMember() && request.auth.uid == followerId;
         allow update: if false; // no updates, just create/delete doc
       }
 
       // Following subcollection (mirrors for quick lookups)
       match /following/{targetId} {
-        allow read: if true;
-        allow create: if isSignedIn() && request.auth.uid == userId; // user adds someone they follow
-        allow delete: if isSignedIn() && request.auth.uid == userId;
+        allow read: if canReadPlatform();
+        allow create: if isActiveMember() && request.auth.uid == userId; // user adds someone they follow
+        allow delete: if isActiveMember() && request.auth.uid == userId;
         allow update: if false;
       }
     }
@@ -111,13 +154,13 @@ service cloud.firestore {
     // Comments collection
     match /comments/{commentId} {
       // Anyone can read comments
-      allow read: if true;
+      allow read: if canReadPlatform();
       
       // Create comments (updated):
       // - Authenticated users can always create comments on anonymous issues
       // - Non-owners can create top-level or reply comments on non-anonymous issues
       // - Issue owner may ONLY create reply comments (must have parentId)
-      allow create: if isSignedIn()
+      allow create: if isActiveMember()
         && request.resource.data.keys().hasAll(['issueId','userId','userName','content','createdAt','likes'])
         && request.resource.data.likes == 0
         && request.resource.data.userId == request.auth.uid
@@ -138,7 +181,7 @@ service cloud.firestore {
       // - Author can update own comment (full edits currently limited client-side)
       // - Likes count may be updated optimistically
       // - Issue owner can pin/unpin ANY comment on their issue (pinnedAt/pinnedBy only)
-      allow update: if isSignedIn() && (
+      allow update: if isActiveMember() && (
           resource.data.userId == request.auth.uid
           || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes']))
           || (
@@ -149,33 +192,33 @@ service cloud.firestore {
         );
       
       // Users can delete their own comments, or issue owners can delete comments on their issues
-      allow delete: if isSignedIn() 
+      allow delete: if isActiveMember()
         && (resource.data.userId == request.auth.uid
             || ('issueId' in resource.data && getIssue(resource.data.issueId).createdBy == request.auth.uid));
       
       // Comment likes subcollection - tracks individual user likes
       match /likes/{userId} {
         // Anyone can read likes to see who liked
-        allow read: if true;
+        allow read: if canReadPlatform();
         
         // Users can only create/update/delete their own like
-        allow create, update: if isSignedIn() && request.auth.uid == userId;
-        allow delete: if isSignedIn() && request.auth.uid == userId;
+        allow create, update: if isActiveMember() && request.auth.uid == userId;
+        allow delete: if isActiveMember() && request.auth.uid == userId;
       }
     }
 
     // Conversations (private messages between users)
     match /conversations/{conversationId} {
-      allow read: if isSignedIn() && request.auth.uid in resource.data.participants;
-      allow create: if isSignedIn() && request.resource.data.participants is list
+      allow read: if isActiveMember() && request.auth.uid in resource.data.participants;
+      allow create: if isActiveMember() && request.resource.data.participants is list
         && request.auth.uid in request.resource.data.participants
         && request.resource.data.participants.size() == 2; // two-user DM for now
-      allow update: if isSignedIn() && request.auth.uid in resource.data.participants;
+      allow update: if isActiveMember() && request.auth.uid in resource.data.participants;
       allow delete: if false; // retain history
 
       match /messages/{messageId} {
-        allow read: if isSignedIn() && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
-        allow create: if isSignedIn()
+        allow read: if isActiveMember() && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
+        allow create: if isActiveMember()
           && request.resource.data.keys().hasAll(['senderId','content','createdAt'])
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.content.size() > 0 && request.resource.data.content.size() <= 4000
@@ -189,10 +232,10 @@ service cloud.firestore {
     match /reports/{reportId} {
       // Allow authenticated users to read all reports
       // We'll do filtering in the application
-      allow read: if isSignedIn();
+      allow read: if isActiveUser() || isSuperAdmin();
       
       // Authenticated users can create reports
-      allow create: if isSignedIn()
+      allow create: if isActiveMember()
         && request.resource.data.keys().hasAll(['reportedUserId','reportedUserName','reporterId','reporterName','reason','details','status','createdAt','reportCount','reasonCount'])
         && request.resource.data.reporterId == request.auth.uid
         && request.resource.data.status == 'pending'
@@ -203,7 +246,7 @@ service cloud.firestore {
       
       // Allow reported user to add clarification (one-time only, cannot edit)
       // Allow increment operations for reportCount and reasonCount (can be independent)
-      allow update: if isSignedIn() && (
+      allow update: if isActiveMember() && (
         // Reported user can add clarification (only if not already set)
         (resource.data.reportedUserId == request.auth.uid
           && !('clarification' in resource.data)
@@ -223,10 +266,10 @@ service cloud.firestore {
       // Details subcollection for additional reporter information
       match /details/{detailId} {
         // Authenticated users can read details
-        allow read: if isSignedIn();
+        allow read: if isActiveUser() || isSuperAdmin();
         
         // Authenticated users can add details to reports (includes reason for multi-reason support)
-        allow create: if isSignedIn()
+        allow create: if isActiveMember()
           && request.resource.data.keys().hasAll(['reporterId','reporterName','reason','details','createdAt'])
           && request.resource.data.reporterId == request.auth.uid
           && request.resource.data.reason.size() > 0
@@ -240,17 +283,17 @@ service cloud.firestore {
       // Votes subcollection for community voting
       match /votes/{voteId} {
         // Authenticated users can read votes
-        allow read: if isSignedIn();
+        allow read: if isActiveUser() || isSuperAdmin();
         
         // Authenticated users can create votes
-        allow create: if isSignedIn()
+        allow create: if isActiveMember()
           && request.resource.data.keys().hasAll(['userId','voteType','createdAt'])
           && request.resource.data.userId == request.auth.uid
           && request.resource.data.voteType in ['upvote', 'downvote']
           && request.resource.data.createdAt == request.time;
         
         // Users can only delete their own votes (no updates - vote is immutable)
-        allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow delete: if isActiveMember() && resource.data.userId == request.auth.uid;
       }
     }
 
@@ -258,10 +301,10 @@ service cloud.firestore {
     match /comment_reports/{reportId} {
       // Allow authenticated users to read all comment reports
       // We'll do filtering in the application
-      allow read: if isSignedIn();
+      allow read: if isActiveUser() || isSuperAdmin();
       
       // Authenticated users can create comment reports
-      allow create: if isSignedIn()
+      allow create: if isActiveMember()
         && request.resource.data.keys().hasAll(['commentId','commentText','commentAuthorName','commentAuthorId','issueId','issueTitle','reporterId','reporterName','reason','details','status','createdAt','reportCount','reasonCount'])
         && request.resource.data.reporterId == request.auth.uid
         && request.resource.data.status == 'pending'
@@ -272,7 +315,7 @@ service cloud.firestore {
       
       // Issue owners can update comment reports (dismiss/resolve them)
       // Also allow increment operations for reportCount and reasonCount
-      allow update: if isSignedIn() && (
+      allow update: if isActiveMember() && (
         // Issue owner can dismiss or resolve
         (
           (
@@ -294,10 +337,10 @@ service cloud.firestore {
       // Details subcollection for additional reporter information
       match /details/{detailId} {
         // Authenticated users can read details
-        allow read: if isSignedIn();
+        allow read: if isActiveUser() || isSuperAdmin();
         
         // Authenticated users can add details to reports (includes reason for multi-reason support)
-        allow create: if isSignedIn()
+        allow create: if isActiveMember()
           && request.resource.data.keys().hasAll(['reporterId','reporterName','reason','details','createdAt'])
           && request.resource.data.reporterId == request.auth.uid
           && request.resource.data.reason.size() > 0
@@ -311,17 +354,17 @@ service cloud.firestore {
       // Votes subcollection for community voting
       match /votes/{voteId} {
         // Authenticated users can read votes
-        allow read: if isSignedIn();
+        allow read: if isActiveUser() || isSuperAdmin();
         
         // Authenticated users can create votes
-        allow create: if isSignedIn()
+        allow create: if isActiveMember()
           && request.resource.data.keys().hasAll(['userId','voteType','createdAt'])
           && request.resource.data.userId == request.auth.uid
           && request.resource.data.voteType in ['upvote', 'downvote']
           && request.resource.data.createdAt == request.time;
         
         // Users can only delete their own votes (no updates - vote is immutable)
-        allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow delete: if isActiveMember() && resource.data.userId == request.auth.uid;
       }
     }
   }

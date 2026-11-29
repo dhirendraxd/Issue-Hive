@@ -2,6 +2,13 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
+    function isActiveMember() {
+      return request.auth != null
+        && (!firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+          || firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.isSuspended != true)
+        && !firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid));
+    }
+
     // Allow anyone to read all files
     match /{allPaths=**} {
       allow read: if true;
@@ -10,22 +17,22 @@ service firebase.storage {
     // Profile pictures: users can upload their own
     match /avatars/{userId}/{fileName} {
       allow read: if true;
-      allow write: if request.auth != null 
+      allow write: if isActiveMember()
                    && request.auth.uid == userId
                    && request.resource.size < 5 * 1024 * 1024 // 5MB max
                    && request.resource.contentType.matches('image/(jpeg|png|gif|webp)') // Only safe image formats
                    && fileName.matches('.*\\.(jpg|jpeg|png|gif|webp)$'); // Validate file extension
-      allow delete: if request.auth != null && request.auth.uid == userId;
+      allow delete: if isActiveMember() && request.auth.uid == userId;
     }
 
     // Issue attachments (for future use)
     match /issues/{issueId}/{fileName} {
       allow read: if true;
-      allow write: if request.auth != null
+      allow write: if isActiveMember()
                    && request.resource.size < 10 * 1024 * 1024 // 10MB max
                    && request.resource.contentType.matches('image/(jpeg|png|gif|webp)|application/pdf') // No SVG to prevent XSS
                    && fileName.matches('.*\\.(jpg|jpeg|png|gif|webp|pdf)$'); // Validate extension
-      allow delete: if request.auth != null;
+      allow delete: if isActiveMember();
     }
   }
 }

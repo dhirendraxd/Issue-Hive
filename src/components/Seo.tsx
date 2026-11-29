@@ -113,7 +113,7 @@ export default function Seo({
     ];
     socialMetadata.forEach(([attribute, key, value]) => updateMeta(attribute, key, value));
 
-    const existingStructuredData = document.getElementById("issuehive-route-jsonld");
+    const existingStructuredData = document.querySelector<HTMLScriptElement>("#issuehive-route-jsonld");
     const hadStructuredData = existingStructuredData !== null;
     const previousStructuredData = existingStructuredData?.textContent;
     const schemaElement = existingStructuredData ?? document.createElement("script");

@@ -191,6 +191,11 @@ export default function IssueDetailDialog({
             <div className="flex-1 min-w-0">
               <DialogTitle className="text-lg font-display font-semibold truncate">
                 {creatorProfile?.displayName || issue.createdByName || "Anonymous"}
+                {!issue.anonymous && creatorProfile?.isVerified && (
+                  <span className="ml-2 inline-flex align-middle" title="Verified student" aria-label="Verified student">
+                    <CheckCircle2 className="h-4 w-4 text-blue-600" />
+                  </span>
+                )}
               </DialogTitle>
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Calendar className="h-3 w-3" />

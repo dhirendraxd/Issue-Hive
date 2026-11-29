@@ -245,6 +245,7 @@ export default function Issues() {
                                 <UserDisplayName
                                   userId={i.createdBy}
                                   fallbackName={i.createdByName}
+                                  anonymous={i.anonymous}
                                   className="text-sm font-medium truncate"
                                 />
                                 <p className="text-xs text-muted-foreground">

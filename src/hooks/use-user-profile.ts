@@ -15,6 +15,8 @@ export interface UserProfileDoc {
   bio?: string | null;
   location?: string | null;
   college?: string | null;
+  isVerified?: boolean;
+  isSuspended?: boolean;
   pronouns?: string | null;
   createdAt?: number | string | null;
   social?: {

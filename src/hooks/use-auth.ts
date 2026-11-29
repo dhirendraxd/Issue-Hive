@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { User, onAuthStateChanged } from 'firebase/auth';
+import { User, onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth, isFirebaseConfigured, db } from '@/integrations/firebase/config';
-import { doc, setDoc, getDoc } from 'firebase/firestore';
+import { doc, setDoc, getDoc, onSnapshot } from 'firebase/firestore';
 import { logger } from '@/lib/logger';
 
 // Sync user Auth data to Firestore
@@ -41,17 +41,36 @@ export function useAuth() {
       return () => {};
     }
 
+    let unsubscribeProfile: (() => void) | undefined;
     const unsubscribe = onAuthStateChanged(auth, (user) => {
+      unsubscribeProfile?.();
+      unsubscribeProfile = undefined;
       setUser(user);
       setLoading(false);
       
       // Sync user data to Firestore when they sign in
       if (user) {
         syncUserToFirestore(user);
+        if (db) {
+          unsubscribeProfile = onSnapshot(
+            doc(db, 'users', user.uid),
+            (profileSnapshot) => {
+              if (profileSnapshot.data()?.isSuspended === true) {
+                void signOut(auth).catch((error) => {
+                  logger.error('Unable to sign out suspended user:', error);
+                });
+              }
+            },
+            (error) => logger.error('Unable to monitor account status:', error),
+          );
+        }
       }
     });
 
-    return unsubscribe;
+    return () => {
+      unsubscribe();
+      unsubscribeProfile?.();
+    };
   }, []);
 
   return { user, loading };

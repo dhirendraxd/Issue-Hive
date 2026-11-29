@@ -176,6 +176,11 @@ export default function IssueAnalyticsDialog({
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <User className="h-4 w-4" />
                 <span>Posted by: <b>{creatorProfile?.displayName || issue.createdByName || "Anonymous"}</b></span>
+                {!issue.anonymous && creatorProfile?.isVerified && (
+                  <span className="inline-flex" aria-label="Verified student" title="Verified student">
+                    <CheckCircle2 className="h-4 w-4 text-blue-600" />
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Calendar className="h-4 w-4" />

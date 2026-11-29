@@ -20,6 +20,7 @@ const EditProfile = lazy(() => import("./pages/EditProfile"));
 const Terms = lazy(() => import("./pages/Terms"));
 const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy"));
 const TermsOfUse = lazy(() => import("./pages/TermsOfUse"));
+const SuperAdmin = lazy(() => import("./pages/SuperAdmin"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -62,6 +63,7 @@ const App = () => (
               <Route path="/raise-issue" element={<RaiseIssue />} />
               <Route path="/auth" element={<Auth />} />
               <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/admin" element={<SuperAdmin />} />
               <Route path="/u/:uid" element={<UserProfile />} />
               <Route path="/profile/:uid" element={<UserProfile />} />
               <Route path="/profile/:uid/edit" element={<EditProfile />} />

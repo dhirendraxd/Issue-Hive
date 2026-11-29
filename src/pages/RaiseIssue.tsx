@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/use-auth';
 import { useIssuesFirebase } from '@/hooks/use-issues-firebase';
 import { useUserProfile } from '@/hooks/use-user-profile';
+import { useSuperAdminRole } from '@/hooks/use-super-admin';
 import type { IssueCategory } from '@/types/issue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -56,6 +57,7 @@ const CATEGORY_ICONS: Record<IssueCategory, typeof Building2> = {
 
 export default function RaiseIssuePage() {
   const { user, loading: authLoading } = useAuth();
+  const { data: isSuperAdmin, isLoading: adminRoleLoading } = useSuperAdminRole(user?.uid);
   const { addIssue } = useIssuesFirebase();
   const { data: profile } = useUserProfile(user?.uid || '');
   const navigate = useNavigate();
@@ -79,6 +81,12 @@ export default function RaiseIssuePage() {
       navigate('/auth');
     }
   }, [user, authLoading, navigate]);
+
+  useEffect(() => {
+    if (!authLoading && user && !adminRoleLoading && isSuperAdmin) {
+      navigate('/admin', { replace: true });
+    }
+  }, [user, authLoading, adminRoleLoading, isSuperAdmin, navigate]);
 
   // Validation function
   const validateField = (field: string, value: string) => {
@@ -133,9 +141,19 @@ export default function RaiseIssuePage() {
   };
 
   // Guard render until auth known; optional early return for unauthenticated
+  if (authLoading || (user && adminRoleLoading)) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
+      </div>
+    );
+  }
+
   if (!authLoading && !user) {
     return null;
   }
+
+  if (isSuperAdmin) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

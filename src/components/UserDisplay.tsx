@@ -1,6 +1,7 @@
 import { useUserProfile } from '@/hooks/use-user-profile';
 import UserAvatar from './UserAvatar';
 import { Link } from 'react-router-dom';
+import { CheckCircle } from '@/components/icons/IconifyIcons';
 
 interface UserDisplayProps {
   userId: string;
@@ -62,13 +63,24 @@ export function UserDisplayName({
   userId,
   fallbackName,
   className = 'text-sm font-medium truncate',
+  anonymous = false,
 }: {
   userId: string;
   fallbackName?: string | null;
   className?: string;
+  anonymous?: boolean;
 }) {
   const { data: userProfile } = useUserProfile(userId);
   const displayName = userProfile?.displayName || fallbackName || 'Anonymous';
   
-  return <span className={className}>{displayName}</span>;
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1">
+      <span className={className}>{displayName}</span>
+      {!anonymous && userProfile?.isVerified && (
+        <span className="flex-shrink-0" aria-label="Verified student" title="Verified student">
+          <CheckCircle className="h-4 w-4 text-blue-600" />
+        </span>
+      )}
+    </span>
+  );
 }

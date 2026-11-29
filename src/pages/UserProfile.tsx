@@ -613,6 +613,12 @@ export default function UserProfile() {
               <div className="mb-4">
                 <div className="flex items-center gap-2 flex-wrap mb-2">
                   <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{ownerProfile?.displayName || 'User'}</h1>
+                  {ownerProfile?.isVerified && (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-blue-700" title="Verified student">
+                      <CheckCircle className="h-4 w-4" aria-label="Verified student" />
+                      Verified student
+                    </span>
+                  )}
                   {ownerProfile?.pronouns && (
                     <span className="text-xs sm:text-sm text-muted-foreground font-normal">({ownerProfile.pronouns})</span>
                   )}
