@@ -149,6 +149,25 @@ service cloud.firestore {
         allow delete: if isActiveMember() && request.auth.uid == userId;
         allow update: if false;
       }
+
+      match /notifications/{notificationId} {
+        allow read: if isActiveUser() && isOwner(userId);
+        allow create: if isSuperAdmin()
+          && request.resource.data.keys().hasAll(['type', 'title', 'message', 'createdAt', 'read', 'createdBy'])
+          && request.resource.data.keys().hasOnly(['type', 'title', 'message', 'createdAt', 'read', 'createdBy'])
+          && request.resource.data.type == 'student_verified'
+          && request.resource.data.title == 'Student account verified'
+          && request.resource.data.message == 'Your student account has been verified by college administration.'
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.read == false
+          && request.resource.data.createdBy == request.auth.uid;
+        allow update: if isActiveUser()
+          && isOwner(userId)
+          && resource.data.read == false
+          && request.resource.data.read == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+        allow delete: if false;
+      }
     }
     
     // Comments collection

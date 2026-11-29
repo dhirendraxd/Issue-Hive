@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { collection, getDocs, Timestamp } from 'firebase/firestore';
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, XAxis, YAxis } from 'recharts';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/use-auth';
 import { useSuperAdminRole } from '@/hooks/use-super-admin';
@@ -14,8 +15,10 @@ import Seo from '@/components/Seo';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart';
 import { Input } from '@/components/ui/input';
-import { CheckCircle, Loader2, RefreshCw, Shield, ShieldCheck, Users, MessageSquare, ThumbsUp } from '@/components/icons/IconifyIcons';
+import { CheckCircle, Loader2, RefreshCw, Shield, ShieldCheck, Users, MessageSquare, ThumbsUp, TrendingUp } from '@/components/icons/IconifyIcons';
+import ParticlesBackground from '@/components/ParticlesBackground';
 
 interface AdminUser extends UserProfileDoc {
   id: string;
@@ -33,11 +36,58 @@ interface AdminDashboardData {
   engagementByIssue: Record<string, IssueEngagement>;
 }
 
+type StudentFilter = 'all' | 'verified' | 'unverified' | 'suspended';
+
+const issueStatusConfig = {
+  received: { label: 'Received', color: '#f97316' },
+  in_progress: { label: 'In progress', color: '#3b82f6' },
+  resolved: { label: 'Resolved', color: '#22c55e' },
+} satisfies ChartConfig;
+
+const issueTrendConfig = {
+  issues: { label: 'Issues submitted', color: '#f97316' },
+} satisfies ChartConfig;
+
+const categoryConfig = {
+  issues: { label: 'Issues', color: '#6366f1' },
+} satisfies ChartConfig;
+
+const verificationConfig = {
+  verified: { label: 'Verified', color: '#2563eb' },
+  unverified: { label: 'Not verified', color: '#d6d3d1' },
+} satisfies ChartConfig;
+
 function timestampToMillis(value: unknown): number {
   if (typeof value === 'number') return value;
   if (value instanceof Date) return value.getTime();
   if (value instanceof Timestamp) return value.toMillis();
   return 0;
+}
+
+function getDailyIssueSubmissions(issues: Issue[]) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const dailyCounts = new Map<number, number>();
+
+  for (let offset = 13; offset >= 0; offset -= 1) {
+    const date = new Date(today);
+    date.setDate(today.getDate() - offset);
+    dailyCounts.set(date.getTime(), 0);
+  }
+
+  issues.forEach((issue) => {
+    const createdAt = new Date(issue.createdAt);
+    createdAt.setHours(0, 0, 0, 0);
+    const dateKey = createdAt.getTime();
+    if (dailyCounts.has(dateKey)) {
+      dailyCounts.set(dateKey, (dailyCounts.get(dateKey) ?? 0) + 1);
+    }
+  });
+
+  return [...dailyCounts].map(([timestamp, count]) => ({
+    day: new Date(timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+    issues: count,
+  }));
 }
 
 async function loadAdminDashboard(): Promise<AdminDashboardData> {
@@ -86,7 +136,7 @@ async function loadAdminDashboard(): Promise<AdminDashboardData> {
 
 function StatCard({ title, value, icon }: { title: string; value: number; icon: React.ReactNode }) {
   return (
-    <Card className="border-white/60 bg-white/80">
+    <Card className="rounded-2xl border-white/60 bg-white/70 shadow-lg shadow-orange-100/20 backdrop-blur-xl">
       <CardContent className="flex items-center justify-between p-5">
         <div>
           <p className="text-sm text-muted-foreground">{title}</p>
@@ -117,6 +167,7 @@ export default function SuperAdmin() {
   } = useSuperAdminRole(user?.uid);
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
+  const [studentFilter, setStudentFilter] = useState<StudentFilter>('all');
   const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
   const dashboard = useQuery({
     queryKey: ['super-admin-dashboard'],
@@ -135,16 +186,44 @@ export default function SuperAdmin() {
         return total + Math.max(0, issue.votes) + (engagement?.comments ?? 0) + (engagement?.commentLikes ?? 0);
       }, 0)
     : 0;
+  const studentUsers = useMemo(
+    () => (data?.users ?? []).filter((profile) => !data?.adminIds.includes(profile.id)),
+    [data?.users, data?.adminIds],
+  );
+  const verifiedStudents = studentUsers.filter((profile) => profile.isVerified).length;
+  const unverifiedStudents = studentUsers.length - verifiedStudents;
+  const resolvedIssues = data?.issues.filter((issue) => issue.status === 'resolved').length ?? 0;
+  const issueStatusData = [
+    { status: 'received', count: data?.issues.filter((issue) => issue.status === 'received').length ?? 0 },
+    { status: 'in_progress', count: data?.issues.filter((issue) => issue.status === 'in_progress').length ?? 0 },
+    { status: 'resolved', count: resolvedIssues },
+  ];
+  const categoryData = data
+    ? [...new Set(data.issues.map((issue) => issue.category || 'Other'))]
+        .map((category) => ({
+          category,
+          issues: data.issues.filter((issue) => (issue.category || 'Other') === category).length,
+        }))
+        .sort((a, b) => b.issues - a.issues)
+    : [];
+  const verificationData = [
+    { status: 'verified', count: verifiedStudents, fill: verificationConfig.verified.color },
+    { status: 'unverified', count: unverifiedStudents, fill: verificationConfig.unverified.color },
+  ];
+  const issueTrend = useMemo(() => getDailyIssueSubmissions(data?.issues ?? []), [data?.issues]);
 
   const filteredUsers = useMemo(() => {
-    const users = data?.users ?? [];
     const term = search.trim().toLowerCase();
-    if (!term) return users;
-    return users.filter((profile) =>
-      [profile.displayName, profile.username, profile.college, profile.id]
-        .some((value) => value?.toLowerCase().includes(term)),
-    );
-  }, [data?.users, search]);
+    return studentUsers.filter((profile) => {
+      const matchesSearch = !term || [profile.displayName, profile.username, profile.college, profile.id]
+        .some((value) => value?.toLowerCase().includes(term));
+      const matchesFilter = studentFilter === 'all'
+        || (studentFilter === 'verified' && profile.isVerified === true)
+        || (studentFilter === 'unverified' && !profile.isVerified)
+        || (studentFilter === 'suspended' && profile.isSuspended === true);
+      return matchesSearch && matchesFilter;
+    });
+  }, [studentUsers, search, studentFilter]);
 
   const topIssues = useMemo(() => {
     if (!data) return [];
@@ -215,44 +294,161 @@ export default function SuperAdmin() {
   return (
     <div className="min-h-screen bg-stone-50">
       <Seo title="College Admin" description="Read-only issue analytics and student account administration." path="/admin" noIndex />
-      <Navbar />
-      <main className="mx-auto max-w-7xl px-4 pb-20 pt-32">
-        <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="mb-2 flex items-center gap-2 text-orange-700">
-              <Shield className="h-5 w-5" />
-              <span className="text-sm font-semibold uppercase tracking-wide">College administration</span>
+      <ParticlesBackground fullPage hexOpacity={0.10}>
+        <Navbar />
+        <main className="mx-auto max-w-7xl px-4 pb-20 pt-32">
+          <div className="mb-6 flex flex-wrap items-start justify-between gap-4 rounded-3xl border border-white/60 bg-gradient-to-br from-white/85 via-orange-50/80 to-amber-100/60 p-6 shadow-xl shadow-orange-100/30 backdrop-blur-xl sm:p-8">
+            <div>
+              <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-orange-200/70 bg-white/70 px-3 py-1.5 text-orange-700 shadow-sm">
+                <Shield className="h-4 w-4" />
+                <span className="text-xs font-semibold uppercase tracking-wide">College administration</span>
+              </div>
+              <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Super admin panel</h1>
+              <p className="mt-2 max-w-2xl text-sm text-muted-foreground sm:text-base">
+                Your college at a glance. Track issue progress, understand community activity, and manage student trust.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2 text-xs">
+                <Badge variant="outline" className="border-orange-200 bg-white/70 text-orange-800">Issues are view-only</Badge>
+                <Badge variant="outline" className="border-blue-200 bg-white/70 text-blue-800">Student verification enabled</Badge>
+                <Badge variant="outline" className="border-stone-200 bg-white/70 text-stone-700">Account actions retain existing content</Badge>
+              </div>
             </div>
-            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Super admin panel</h1>
-            <p className="mt-2 text-muted-foreground">Review issue engagement and manage student verification and access.</p>
-            <p className="mt-1 text-xs text-muted-foreground">Issues are view-only here. Suspended accounts and their existing content are retained.</p>
+            <Button variant="outline" className="rounded-full bg-white/80" onClick={() => dashboard.refetch()} disabled={dashboard.isFetching}>
+              <RefreshCw className={`mr-2 h-4 w-4 ${dashboard.isFetching ? 'animate-spin' : ''}`} />
+              Refresh analytics
+            </Button>
           </div>
-          <Button variant="outline" onClick={() => dashboard.refetch()} disabled={dashboard.isFetching}>
-            <RefreshCw className={`mr-2 h-4 w-4 ${dashboard.isFetching ? 'animate-spin' : ''}`} />
-            Refresh analytics
-          </Button>
-        </div>
 
-        {dashboard.isLoading ? (
-          <AdminLoading />
-        ) : dashboard.isError ? (
-          <Card className="border-red-200">
-            <CardContent className="p-6 text-sm text-red-700">
-              Could not load college analytics. Confirm Firestore rules are deployed and this account is allowlisted as an administrator.
-              {dashboard.error instanceof Error && <p className="mt-2">{dashboard.error.message}</p>}
-            </CardContent>
-          </Card>
-        ) : data ? (
-          <>
-            <section className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <nav aria-label="Admin dashboard sections" className="mb-8 flex flex-wrap gap-2 rounded-2xl border border-white/60 bg-white/50 p-2 shadow-lg shadow-orange-100/20 backdrop-blur-xl">
+            <a href="#admin-overview" className="rounded-full px-4 py-2 text-sm font-medium text-stone-700 transition-colors hover:bg-white hover:text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500">Overview</a>
+            <a href="#admin-analytics" className="rounded-full px-4 py-2 text-sm font-medium text-stone-700 transition-colors hover:bg-white hover:text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500">Issue analytics</a>
+            <a href="#admin-students" className="rounded-full px-4 py-2 text-sm font-medium text-stone-700 transition-colors hover:bg-white hover:text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500">Students</a>
+          </nav>
+
+          {dashboard.isLoading ? (
+            <AdminLoading />
+          ) : dashboard.isError ? (
+            <Card className="border-red-200">
+              <CardContent className="p-6 text-sm text-red-700">
+                Could not load college analytics. Confirm Firestore rules are deployed and this account is allowlisted as an administrator.
+                {dashboard.error instanceof Error && <p className="mt-2">{dashboard.error.message}</p>}
+              </CardContent>
+            </Card>
+          ) : data ? (
+            <>
+            <section id="admin-overview" className="mb-8 scroll-mt-28 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <StatCard title="Total issues" value={data.issues.length} icon={<MessageSquare className="h-5 w-5" />} />
               <StatCard title="Open issues" value={activeIssues} icon={<RefreshCw className="h-5 w-5" />} />
-              <StatCard title="Student accounts" value={data.users.filter((profile) => !data.adminIds.includes(profile.id)).length} icon={<Users className="h-5 w-5" />} />
+              <StatCard title="Student accounts" value={studentUsers.length} icon={<Users className="h-5 w-5" />} />
               <StatCard title="Verified students" value={verifiedCount} icon={<ShieldCheck className="h-5 w-5" />} />
             </section>
 
+            <section id="admin-analytics" className="mb-8 scroll-mt-28 grid gap-6 lg:grid-cols-2" aria-label="Project status reports">
+              <Card className="rounded-2xl border-white/60 bg-white/70 shadow-lg shadow-orange-100/20 backdrop-blur-xl">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <TrendingUp className="h-5 w-5 text-orange-600" />
+                    Issue status report
+                  </CardTitle>
+                  <p className="text-sm text-muted-foreground">
+                    {resolvedIssues} of {data.issues.length} issues resolved
+                    {data.issues.length > 0 && ` · ${Math.round((resolvedIssues / data.issues.length) * 100)}% resolution rate`}
+                  </p>
+                </CardHeader>
+                <CardContent>
+                  <ChartContainer config={issueStatusConfig} className="h-[260px] w-full aspect-auto">
+                    <BarChart data={issueStatusData} accessibilityLayer>
+                      <CartesianGrid vertical={false} />
+                      <XAxis dataKey="status" tickLine={false} axisLine={false} tickFormatter={(value: string) => issueStatusConfig[value as keyof typeof issueStatusConfig]?.label ?? value} />
+                      <YAxis allowDecimals={false} tickLine={false} axisLine={false} />
+                      <ChartTooltip cursor={false} content={<ChartTooltipContent labelFormatter={(value) => issueStatusConfig[value as keyof typeof issueStatusConfig]?.label ?? value} />} />
+                      <Bar dataKey="count" name="Issues" radius={[6, 6, 0, 0]}>
+                        {issueStatusData.map((entry) => (
+                          <Cell key={entry.status} fill={issueStatusConfig[entry.status as keyof typeof issueStatusConfig].color} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ChartContainer>
+                </CardContent>
+              </Card>
+
+              <Card className="rounded-2xl border-white/60 bg-white/70 shadow-lg shadow-orange-100/20 backdrop-blur-xl">
+                <CardHeader>
+                  <CardTitle>Submissions · last 14 days</CardTitle>
+                  <p className="text-sm text-muted-foreground">Daily issue reports across the college community.</p>
+                </CardHeader>
+                <CardContent>
+                  <ChartContainer config={issueTrendConfig} className="h-[260px] w-full aspect-auto">
+                    <AreaChart data={issueTrend} accessibilityLayer>
+                      <CartesianGrid vertical={false} />
+                      <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
+                      <YAxis allowDecimals={false} tickLine={false} axisLine={false} />
+                      <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
+                      <Area dataKey="issues" type="monotone" stroke="#f97316" fill="#fed7aa" fillOpacity={0.65} />
+                    </AreaChart>
+                  </ChartContainer>
+                </CardContent>
+              </Card>
+
+              <Card className="rounded-2xl border-white/60 bg-white/70 shadow-lg shadow-orange-100/20 backdrop-blur-xl">
+                <CardHeader>
+                  <CardTitle>Issues by category</CardTitle>
+                  <p className="text-sm text-muted-foreground">See which areas generate the most reports.</p>
+                </CardHeader>
+                <CardContent>
+                  {categoryData.length ? (
+                    <ChartContainer config={categoryConfig} className="h-[260px] w-full aspect-auto">
+                      <BarChart data={categoryData} layout="vertical" accessibilityLayer margin={{ left: 8, right: 12 }}>
+                        <CartesianGrid horizontal={false} />
+                        <XAxis type="number" allowDecimals={false} hide />
+                        <YAxis dataKey="category" type="category" tickLine={false} axisLine={false} width={110} />
+                        <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
+                        <Bar dataKey="issues" name="Issues" fill="#6366f1" radius={[0, 6, 6, 0]} />
+                      </BarChart>
+                    </ChartContainer>
+                  ) : (
+                    <p className="flex h-[260px] items-center justify-center text-sm text-muted-foreground">No issue data to chart yet.</p>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card className="rounded-2xl border-white/60 bg-white/70 shadow-lg shadow-orange-100/20 backdrop-blur-xl">
+                <CardHeader>
+                  <CardTitle>Student verification</CardTitle>
+                  <p className="text-sm text-muted-foreground">Verification coverage across student accounts.</p>
+                </CardHeader>
+                <CardContent className="grid items-center gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(150px,1fr)]">
+                  <ChartContainer config={verificationConfig} className="mx-auto h-[220px] w-full max-w-[260px] aspect-auto">
+                    <PieChart>
+                      <ChartTooltip content={<ChartTooltipContent nameKey="status" />} />
+                      <Pie data={verificationData} dataKey="count" nameKey="status" innerRadius={58} outerRadius={88} paddingAngle={3}>
+                        {verificationData.map((entry) => (
+                          <Cell key={entry.status} fill={entry.fill} />
+                        ))}
+                      </Pie>
+                    </PieChart>
+                  </ChartContainer>
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="flex items-center gap-2 text-sm"><span className="h-2.5 w-2.5 rounded-full bg-blue-600" /> Verified</span>
+                      <strong>{verifiedStudents.toLocaleString()}</strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="flex items-center gap-2 text-sm"><span className="h-2.5 w-2.5 rounded-full bg-stone-300" /> Not verified</span>
+                      <strong>{unverifiedStudents.toLocaleString()}</strong>
+                    </div>
+                    <p className="border-t pt-3 text-sm text-muted-foreground">
+                      {studentUsers.length
+                        ? `${Math.round((verifiedStudents / studentUsers.length) * 100)}% of student accounts verified`
+                        : 'No student accounts available yet.'}
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+            </section>
+
             <div className="mb-8 grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(240px,1fr)]">
-              <Card className="border-white/60 bg-white/90">
+              <Card className="rounded-2xl border-white/60 bg-white/70 shadow-lg shadow-orange-100/20 backdrop-blur-xl">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <ThumbsUp className="h-5 w-5 text-orange-600" />
@@ -291,7 +487,7 @@ export default function SuperAdmin() {
                 </CardContent>
               </Card>
 
-              <Card className="border-white/60 bg-white/90">
+              <Card className="rounded-2xl border-white/60 bg-white/70 shadow-lg shadow-orange-100/20 backdrop-blur-xl">
                 <CardHeader><CardTitle>Community activity</CardTitle></CardHeader>
                 <CardContent className="space-y-4">
                   <div className="flex justify-between gap-3 text-sm">
@@ -300,7 +496,7 @@ export default function SuperAdmin() {
                   </div>
                   <div className="flex justify-between gap-3 text-sm">
                     <span className="text-muted-foreground">Resolved issues</span>
-                    <strong>{data.issues.filter((issue) => issue.status === 'resolved').length.toLocaleString()}</strong>
+                    <strong>{resolvedIssues.toLocaleString()}</strong>
                   </div>
                   <div className="flex justify-between gap-3 text-sm">
                     <span className="text-muted-foreground">Suspended accounts</span>
@@ -313,11 +509,11 @@ export default function SuperAdmin() {
               </Card>
             </div>
 
-            <Card className="border-white/60 bg-white/90">
+            <Card id="admin-students" className="scroll-mt-28 rounded-2xl border-white/60 bg-white/70 shadow-lg shadow-orange-100/20 backdrop-blur-xl">
               <CardHeader className="gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <CardTitle>Student accounts</CardTitle>
-                  <p className="mt-1 text-sm text-muted-foreground">Verify students or suspend accounts that do not belong to this college.</p>
+                  <p className="mt-1 text-sm text-muted-foreground">Open profiles, verify students, or suspend accounts that do not belong to this college.</p>
                 </div>
                 <Input
                   value={search}
@@ -328,10 +524,27 @@ export default function SuperAdmin() {
                 />
               </CardHeader>
               <CardContent>
+                <div className="mb-4 flex flex-wrap gap-2" aria-label="Filter student accounts">
+                  {([
+                    ['all', `All (${studentUsers.length})`],
+                    ['verified', `Verified (${verifiedStudents})`],
+                    ['unverified', `Not verified (${unverifiedStudents})`],
+                    ['suspended', `Suspended (${suspendedCount})`],
+                  ] as const).map(([filter, label]) => (
+                    <Button
+                      key={filter}
+                      size="sm"
+                      variant={studentFilter === filter ? 'default' : 'outline'}
+                      onClick={() => setStudentFilter(filter)}
+                      aria-pressed={studentFilter === filter}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
                 {filteredUsers.length ? (
                   <div className="space-y-3">
                     {filteredUsers.map((profile) => {
-                      const isAdminAccount = data.adminIds.includes(profile.id);
                       const issueCount = data.issues.filter((issue) => issue.createdBy === profile.id).length;
                       const busy = updatingUserId === profile.id;
                       return (
@@ -344,8 +557,8 @@ export default function SuperAdmin() {
                                   <CheckCircle className="h-3 w-3" /> Verified
                                 </Badge>
                               )}
+                              {!profile.isVerified && <Badge variant="outline">Not verified</Badge>}
                               {profile.isSuspended && <Badge variant="destructive">Suspended</Badge>}
-                              {isAdminAccount && <Badge variant="outline">Admin</Badge>}
                             </div>
                             <p className="mt-1 truncate text-xs text-muted-foreground">User ID: {profile.id}</p>
                             <p className="mt-1 text-sm text-muted-foreground">
@@ -353,11 +566,14 @@ export default function SuperAdmin() {
                             </p>
                           </div>
                           <div className="flex flex-wrap gap-2">
+                            <Button size="sm" variant="outline" asChild>
+                              <Link to={`/u/${profile.id}`}>View profile</Link>
+                            </Button>
                             <Button
                               size="sm"
                               variant={profile.isVerified ? 'outline' : 'default'}
                               onClick={() => void updateVerification(profile)}
-                              disabled={busy || isAdminAccount}
+                              disabled={busy}
                             >
                               {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle className="mr-2 h-4 w-4" />}
                               {profile.isVerified ? 'Remove verification' : 'Verify student'}
@@ -366,7 +582,7 @@ export default function SuperAdmin() {
                               size="sm"
                               variant={profile.isSuspended ? 'outline' : 'destructive'}
                               onClick={() => void updateSuspension(profile)}
-                              disabled={busy || isAdminAccount}
+                              disabled={busy}
                             >
                               {profile.isSuspended ? 'Restore access' : 'Suspend account'}
                             </Button>
@@ -380,9 +596,10 @@ export default function SuperAdmin() {
                 )}
               </CardContent>
             </Card>
-          </>
-        ) : null}
-      </main>
+            </>
+          ) : null}
+        </main>
+      </ParticlesBackground>
     </div>
   );
 }

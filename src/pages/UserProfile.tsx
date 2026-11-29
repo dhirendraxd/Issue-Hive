@@ -5,6 +5,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useUserActivity } from '@/hooks/use-user-activity';
 import { useSentMessages } from '@/hooks/use-messaging';
 import { useUserProfile } from '@/hooks/use-user-profile';
+import { markUserNotificationsRead, useUserNotifications } from '@/hooks/use-user-notifications';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Issue } from '@/types/issue';
 import { signOut } from '@/integrations/firebase';
@@ -207,7 +208,7 @@ export default function UserProfile() {
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('issues');
   const [messagesTab, setMessagesTab] = useState<'incoming' | 'outgoing'>('incoming');
-  const [notificationTab, setNotificationTab] = useState<'comments' | 'followers' | 'reports'>('comments');
+  const [notificationTab, setNotificationTab] = useState<'comments' | 'followers' | 'reports' | 'verification'>('comments');
   
   // Initialize cleared states from localStorage
   const [commentsCleared, setCommentsClearedState] = useState(() => {
@@ -244,6 +245,7 @@ export default function UserProfile() {
   const previewVisitor = search.get('previewVisitor') === '1' || search.get('as') === 'visitor';
   const rawIsOwner = user?.uid === uid;
   const isOwner = previewVisitor ? false : rawIsOwner;
+  const { data: verificationNotifications = [] } = useUserNotifications(isOwner ? uid : undefined);
   
   const { data: isFollowing = false } = useIsFollowing(!isOwner ? uid : undefined);
   const followMutation = useFollowUser();
@@ -362,11 +364,12 @@ export default function UserProfile() {
       comments: commentsCleared ? 0 : totalComments,
       followers: followersCleared ? 0 : followersList.length,
       reports: reportsCleared ? 0 : reportsAgainstMe.length,
+      verification: verificationNotifications.filter((notification) => !notification.read).length,
     };
-  }, [commentsCleared, totalComments, followersCleared, followersList.length, reportsCleared, reportsAgainstMe.length]);
+  }, [commentsCleared, totalComments, followersCleared, followersList.length, reportsCleared, reportsAgainstMe.length, verificationNotifications]);
 
   const hasUnreadNotifications = useMemo(() => {
-    return unreadCounts.comments > 0 || unreadCounts.followers > 0 || unreadCounts.reports > 0;
+    return unreadCounts.comments > 0 || unreadCounts.followers > 0 || unreadCounts.reports > 0 || unreadCounts.verification > 0;
   }, [unreadCounts]);
   
   type WithVisibility = { visibility?: 'public' | 'private' | 'draft' };
@@ -510,11 +513,32 @@ export default function UserProfile() {
     }
   };
 
-  const handleMarkNotificationsRead = () => {
+  const handleMarkNotificationsRead = async () => {
     setCommentsCleared(true);
     setFollowersCleared(true);
     setReportsCleared(true);
-    toast.success('Notifications marked as read');
+    try {
+      await markUserNotificationsRead(
+        uid,
+        verificationNotifications.filter((notification) => !notification.read).map((notification) => notification.id),
+      );
+      toast.success('Notifications marked as read');
+    } catch (error) {
+      console.error('Unable to mark verification notifications as read:', error);
+      toast.error('Could not mark all notifications as read.');
+    }
+  };
+
+  const handleMarkVerificationNotificationsRead = async () => {
+    try {
+      await markUserNotificationsRead(
+        uid,
+        verificationNotifications.filter((notification) => !notification.read).map((notification) => notification.id),
+      );
+    } catch (error) {
+      console.error('Unable to mark verification notifications as read:', error);
+      toast.error('Could not mark verification notifications as read.');
+    }
   };
 
   const handleMarkCommentsRead = () => {
@@ -733,9 +757,9 @@ export default function UserProfile() {
                       className="rounded-none border-b-2 border-transparent data-[state=active]:border-orange-500 data-[state=active]:bg-transparent px-6 py-4"
                     >
                       <Bell className="h-4 w-4 mr-2" />
-                      Notifications {hasUnreadNotifications && (unreadCounts.comments + unreadCounts.followers + unreadCounts.reports > 0) && (
+                      Notifications                       {hasUnreadNotifications && (unreadCounts.comments + unreadCounts.followers + unreadCounts.reports + unreadCounts.verification > 0) && (
                         <span className="ml-2 px-2 py-1 rounded-full bg-blue-500 text-white text-xs font-bold">
-                          {unreadCounts.comments + unreadCounts.followers + unreadCounts.reports}
+                          {unreadCounts.comments + unreadCounts.followers + unreadCounts.reports + unreadCounts.verification}
                         </span>
                       )}
                     </TabsTrigger>
@@ -994,7 +1018,7 @@ export default function UserProfile() {
                     <Separator className="mb-6" />
                   </div>
                   
-                  <Tabs value={notificationTab} onValueChange={(val) => setNotificationTab(val as 'comments' | 'followers' | 'reports')} className="w-full">
+                  <Tabs value={notificationTab} onValueChange={(val) => setNotificationTab(val as 'comments' | 'followers' | 'reports' | 'verification')} className="w-full">
                     <TabsList className="w-full justify-start bg-stone-100 p-1 rounded-lg">
                       <TabsTrigger value="comments" className="flex-1 data-[state=active]:bg-white rounded-md">
                         <MessageSquare className="h-4 w-4 mr-2" />
@@ -1007,6 +1031,10 @@ export default function UserProfile() {
                       <TabsTrigger value="reports" className="flex-1 data-[state=active]:bg-white rounded-md">
                         <Flag className="h-4 w-4 mr-2" />
                         Reports {unreadCounts.reports > 0 && <span className="ml-2 inline-block w-5 h-5 rounded-full bg-red-500 text-white text-xs font-bold flex items-center justify-center">{unreadCounts.reports}</span>}
+                      </TabsTrigger>
+                      <TabsTrigger value="verification" className="flex-1 data-[state=active]:bg-white rounded-md">
+                        <CheckCircle className="h-4 w-4 mr-2" />
+                        Verification {unreadCounts.verification > 0 && <span className="ml-2 inline-block w-5 h-5 rounded-full bg-blue-500 text-white text-xs font-bold flex items-center justify-center">{unreadCounts.verification}</span>}
                       </TabsTrigger>
                     </TabsList>
                     
@@ -1038,6 +1066,49 @@ export default function UserProfile() {
                             setSelectedIssue(issue);
                             setDetailDialogOpen(true);
                           }} />
+                        )}
+                      </div>
+                    </TabsContent>
+
+                    <TabsContent value="verification" className="mt-6">
+                      <div className="space-y-4">
+                        <div className="flex items-center justify-between gap-3">
+                          <p className="text-sm text-muted-foreground">Updates about your student verification</p>
+                          {unreadCounts.verification > 0 && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="rounded-full"
+                              onClick={() => void handleMarkVerificationNotificationsRead()}
+                            >
+                              Mark as read
+                            </Button>
+                          )}
+                        </div>
+                        {verificationNotifications.length > 0 ? (
+                          verificationNotifications.map((notification) => (
+                            <Card
+                              key={notification.id}
+                              className={`rounded-2xl border p-4 ${notification.read ? 'border-stone-200 bg-white/70' : 'border-blue-200 bg-blue-50/70'}`}
+                            >
+                              <CardContent className="flex items-start gap-3 p-0">
+                                <CheckCircle className="mt-0.5 h-5 w-5 flex-shrink-0 text-blue-600" />
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h3 className="font-semibold text-stone-900">{notification.title}</h3>
+                                    <span className="text-xs text-muted-foreground">{formatRelativeTime(notification.createdAt)}</span>
+                                  </div>
+                                  <p className="mt-1 text-sm text-muted-foreground">{notification.message}</p>
+                                </div>
+                                {!notification.read && <span className="mt-2 h-2 w-2 rounded-full bg-blue-600" aria-label="Unread" />}
+                              </CardContent>
+                            </Card>
+                          ))
+                        ) : (
+                          <Card className="rounded-2xl border border-white/60 bg-white/50 p-12 text-center">
+                            <CheckCircle className="mx-auto mb-3 h-12 w-12 text-muted-foreground opacity-30" />
+                            <p className="text-sm text-muted-foreground">No verification updates yet.</p>
+                          </Card>
                         )}
                       </div>
                     </TabsContent>
