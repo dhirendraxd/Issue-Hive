@@ -5,6 +5,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useUserActivity } from '@/hooks/use-user-activity';
 import { useSentMessages } from '@/hooks/use-messaging';
 import { useUserProfile } from '@/hooks/use-user-profile';
+import { useSuperAdminRole } from '@/hooks/use-super-admin';
 import { markUserNotificationsRead, useUserNotifications } from '@/hooks/use-user-notifications';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Issue } from '@/types/issue';
@@ -189,6 +190,7 @@ export default function UserProfile() {
   
   // Get user profile data
   const { data: ownerProfile, isLoading: profileLoading } = useUserProfile(uid || '');
+  const { data: isSuperAdmin = false, isLoading: isAdminRoleLoading } = useSuperAdminRole(user?.uid);
   
   const avatarUrl = useAvatarUrl(ownerProfile?.photoURL, uid || '');
 
@@ -652,34 +654,38 @@ export default function UserProfile() {
                 {/* Message and Follow Buttons - Below Username for Visitors */}
                 {!isOwner && user && (
                   <div className="flex flex-col xs:flex-row gap-2 mb-4">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="rounded-full bg-white/80 backdrop-blur-xl border border-white/60 hover:bg-white/95 text-stone-900 shadow-lg shadow-black/10 w-full xs:w-auto text-xs sm:text-sm"
-                      onClick={() => setMessageDialogOpen(true)}
-                    >
-                      <Mail className="w-3 h-3 sm:w-4 sm:h-4 mr-2" />
-                      Message
-                    </Button>
-                    {isFollowing ? (
-                      <Button
-                        size="sm"
-                        className="rounded-full bg-white/80 backdrop-blur-xl border border-white/60 hover:bg-white/95 text-stone-900 shadow-lg shadow-black/10 w-full xs:w-auto text-xs sm:text-sm"
-                        disabled={unfollowMutation.isPending}
-                        onClick={() => unfollowMutation.mutate(uid!)}
-                      >
-                        <Check className="w-3 h-3 sm:w-4 sm:h-4 mr-2" />
-                        {unfollowMutation.isPending ? 'Unfollowing...' : 'Following'}
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        className="rounded-full bg-gradient-to-r from-orange-500 to-amber-500 text-white backdrop-blur-xl shadow-lg shadow-orange-500/30 hover:shadow-lg hover:shadow-orange-600/40 transition-all w-full xs:w-auto text-xs sm:text-sm"
-                        disabled={followMutation.isPending}
-                        onClick={() => followMutation.mutate(uid!)}
-                      >
-                        {followMutation.isPending ? 'Following...' : 'Follow'}
-                      </Button>
+                    {!isSuperAdmin && !isAdminRoleLoading && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="rounded-full bg-white/80 backdrop-blur-xl border border-white/60 hover:bg-white/95 text-stone-900 shadow-lg shadow-black/10 w-full xs:w-auto text-xs sm:text-sm"
+                          onClick={() => setMessageDialogOpen(true)}
+                        >
+                          <Mail className="w-3 h-3 sm:w-4 sm:h-4 mr-2" />
+                          Message
+                        </Button>
+                        {isFollowing ? (
+                          <Button
+                            size="sm"
+                            className="rounded-full bg-white/80 backdrop-blur-xl border border-white/60 hover:bg-white/95 text-stone-900 shadow-lg shadow-black/10 w-full xs:w-auto text-xs sm:text-sm"
+                            disabled={unfollowMutation.isPending}
+                            onClick={() => unfollowMutation.mutate(uid)}
+                          >
+                            <Check className="w-3 h-3 sm:w-4 sm:h-4 mr-2" />
+                            {unfollowMutation.isPending ? 'Unfollowing...' : 'Following'}
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            className="rounded-full bg-gradient-to-r from-orange-500 to-amber-500 text-white backdrop-blur-xl shadow-lg shadow-orange-500/30 hover:shadow-lg hover:shadow-orange-600/40 transition-all w-full xs:w-auto text-xs sm:text-sm"
+                            disabled={followMutation.isPending}
+                            onClick={() => followMutation.mutate(uid)}
+                          >
+                            {followMutation.isPending ? 'Following...' : 'Follow'}
+                          </Button>
+                        )}
+                      </>
                     )}
                     <Button
                       size="sm"
@@ -708,6 +714,11 @@ export default function UserProfile() {
                 {ownerProfile?.location && (
                   <span className="inline-flex items-center gap-1.5">
                     <MapPin className="h-3 w-3 sm:h-4 sm:w-4" /> {ownerProfile.location}
+                  </span>
+                )}
+                {isSuperAdmin && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Mail className="h-3 w-3 sm:h-4 sm:w-4" /> {ownerProfile?.email || 'Email unavailable'}
                   </span>
                 )}
                 <span className="inline-flex items-center gap-1.5">

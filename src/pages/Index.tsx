@@ -1,29 +1,32 @@
-import { useEffect, useState, lazy, Suspense } from "react";
+import { useEffect, useMemo, useState, lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { collection, getCountFromServer } from "firebase/firestore";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import Navbar from "@/components/Navbar";
 import Seo from "@/components/Seo";
 import { useIssuesFirebase } from "@/hooks/use-issues-firebase";
 import { useAuth } from "@/hooks/use-auth";
 import { db, isFirebaseConfigured } from "@/integrations/firebase/config";
-import { ArrowRight } from "@/components/icons/IconifyIcons";
+import { ArrowRight, MessageSquare, ThumbsUp } from "@/components/icons/IconifyIcons";
 import { SEO } from "@/lib/seo";
 import CommunityCTA from "@/components/CommunityCTA";
 import SiteFooter from "@/components/SiteFooter";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useIssueEngagement } from "@/hooks/use-issue-engagement";
+import type { Issue } from "@/types/issue";
+import UserAvatar from "@/components/UserAvatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 
 // Lazy load heavy particle/animation components (framer-motion already code-split via vite.config)
 // Only load on desktop for better mobile performance
 const HeroRings = lazy(() => import("@/components/HeroRings"));
-const HiveHexParticles = lazy(() => import("@/components/HiveHexParticles"));
-const CommunityNodes = lazy(() => import("@/components/CommunityNodes"));
 const AmbientDust = lazy(() => import("@/components/AmbientDust"));
 const BubbleParticles = lazy(() => import("@/components/BubbleParticles"));
 const ParticlesBackground = lazy(() => import("@/components/ParticlesBackground"));
+const IssueDetailDialog = lazy(() => import("@/components/IssueDetailDialog"));
 
 const HERO_TAGLINES = [
   "Campus voices in Nepal: report campus problems, share campus event posts, and grow community engagement.",
@@ -72,9 +75,6 @@ function Hero() {
   
   return (
     <section className="relative overflow-hidden min-h-[100svh] flex items-center">
-      <div className="absolute inset-0 opacity-50 pointer-events-none" aria-hidden>
-        <div className="absolute -top-20 left-1/2 -translate-x-1/2 w-[1200px] h-[1200px] rounded-full bg-gradient-to-br from-orange-500/20 via-red-500/10 to-amber-500/20 blur-3xl" />
-      </div>
       <div className="relative z-10 mx-auto max-w-6xl px-6 md:px-8 py-20 md:py-28">
         {/* Content wrapper */}
         <motion.div 
@@ -110,18 +110,6 @@ function Hero() {
           </div>
         </motion.div>
       </div>
-      {/* Subtle bottom feather: very light inset shadow + mask to soften transition without obvious gradient */}
-      <div
-        className="absolute inset-x-0 bottom-0 h-20 pointer-events-none"
-        aria-hidden
-        style={{
-          boxShadow: "inset 0 -34px 48px -24px rgba(255,255,255,0.9)",
-          WebkitMaskImage: "linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 45%, rgba(0,0,0,0) 100%)",
-          maskImage: "linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 45%, rgba(0,0,0,0) 100%)",
-          backdropFilter: "blur(2px)",
-          WebkitBackdropFilter: "blur(2px)",
-        }}
-      />
     </section>
   );
 }
@@ -201,7 +189,28 @@ function StatCards({ total, open, users }: { total: number; open: number; users?
 }
 
 const Index = () => {
-  const { stats } = useIssuesFirebase();
+  const { stats, data: allIssues } = useIssuesFirebase();
+  const [featuredIssue, setFeaturedIssue] = useState<Issue | null>(null);
+  const publicIssues = useMemo(
+    () => (allIssues ?? []).filter((issue) => !issue.visibility || issue.visibility === "public"),
+    [allIssues],
+  );
+  const publicIssueIds = useMemo(() => publicIssues.map((issue) => issue.id), [publicIssues]);
+  const { data: issueEngagement } = useIssueEngagement(publicIssueIds);
+  const featuredIssues = useMemo(
+    () => [...publicIssues]
+      .sort((a, b) => {
+        const score = (issue: Issue) => {
+          const metrics = issueEngagement?.[issue.id];
+          return Math.max(0, issue.votes)
+            + (metrics?.comments ?? 0)
+            + (metrics?.commentLikes ?? 0);
+        };
+        return score(b) - score(a) || b.createdAt - a.createdAt;
+      })
+      .slice(0, 3),
+    [publicIssues, issueEngagement],
+  );
   const { data: registeredUsers } = useQuery({
     queryKey: ["registered-user-count"],
     queryFn: async () => {
@@ -222,6 +231,159 @@ const Index = () => {
     gcTime: 30 * 60 * 1000,
   });
   const isMobile = useIsMobile();
+  const prefersReducedMotion = useReducedMotion();
+
+  const pageSections = (
+    <div className="relative isolate">
+      {!isMobile && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+        >
+          <motion.div
+            className="absolute inset-0"
+            initial={{ rotate: 0 }}
+            animate={{ rotate: prefersReducedMotion ? 0 : 360 }}
+            transition={{ duration: 80, repeat: Infinity, ease: "linear" }}
+          >
+            <div className="absolute left-[14%] top-[18%] h-64 w-64 rounded-full bg-orange-300/15 blur-3xl" />
+            <div className="absolute bottom-[18%] right-[14%] h-72 w-72 rounded-full bg-amber-300/10 blur-3xl" />
+          </motion.div>
+        </div>
+      )}
+      <div className="relative z-10">
+      <div className="relative min-h-[100svh]">
+        {!isMobile && (
+          <div
+            className="pointer-events-none absolute inset-0 z-0"
+            style={{
+              WebkitMaskImage: "linear-gradient(to bottom, black 0%, black 70%, transparent 100%)",
+              maskImage: "linear-gradient(to bottom, black 0%, black 70%, transparent 100%)",
+            }}
+          >
+            <Suspense fallback={null}>
+              <HeroRings />
+              <AmbientDust className="absolute inset-0 z-0 pointer-events-none" />
+              <BubbleParticles className="absolute inset-0 z-0 pointer-events-none" />
+            </Suspense>
+          </div>
+        )}
+        <Hero />
+      </div>
+
+      <div className={`py-8 ${isMobile ? "bg-stone-50" : ""}`}>
+        <StatCards total={stats.total} open={stats.open} users={registeredUsers} />
+      </div>
+
+      {featuredIssues.length > 0 && (
+        <section aria-labelledby="featured-issues-heading" className={`px-4 pt-8 pb-14 ${isMobile ? "bg-stone-50" : ""}`}>
+          <div className="mx-auto max-w-6xl">
+            <div className="mb-8">
+              <h2 id="featured-issues-heading" className="text-2xl font-semibold tracking-tight sm:text-3xl">
+                Most engaged issues
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">Top three by votes and discussion.</p>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-3">
+              {featuredIssues.map((issue) => {
+                const metrics = issueEngagement?.[issue.id];
+                const score = Math.max(0, issue.votes)
+                  + (metrics?.comments ?? 0)
+                  + (metrics?.commentLikes ?? 0);
+                const authorName = issue.anonymous ? "Anonymous" : issue.createdByName || "Student";
+                return (
+                  <Card key={issue.id} className="group rounded-2xl border-white/60 bg-white/75 shadow-md shadow-orange-100/15 backdrop-blur-xl transition-all hover:-translate-y-0.5 hover:border-orange-200/70 hover:shadow-lg hover:shadow-orange-200/25">
+                    <CardContent className="p-0">
+                      <button
+                        type="button"
+                        className="w-full rounded-2xl p-5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-inset"
+                        onClick={() => setFeaturedIssue(issue)}
+                        aria-label={`View issue: ${issue.title}`}
+                      >
+                        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                          <span>{issue.category}</span>
+                          <span className="capitalize">{issue.status.replace("_", " ")}</span>
+                        </div>
+                        <h3 className="mt-3 line-clamp-2 min-h-12 text-lg font-semibold leading-snug transition-colors group-hover:text-orange-700">
+                          {issue.title}
+                        </h3>
+                        <p className="mt-2 line-clamp-2 min-h-10 text-sm leading-relaxed text-muted-foreground">
+                          {issue.description}
+                        </p>
+                        <div className="mt-4 flex items-center justify-between gap-3 border-t border-stone-200/70 pt-4">
+                          <div className="flex min-w-0 items-center gap-2">
+                            {issue.anonymous ? (
+                              <Avatar className="h-8 w-8">
+                                <AvatarFallback className="bg-stone-100 text-xs text-stone-500">A</AvatarFallback>
+                              </Avatar>
+                            ) : (
+                              <UserAvatar
+                                photoURL={issue.createdByPhotoURL}
+                                userId={issue.createdBy}
+                                displayName={authorName}
+                                className="h-8 w-8"
+                              />
+                            )}
+                            <span className="truncate text-xs font-medium text-stone-700">{authorName}</span>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground">
+                            <span className="inline-flex items-center gap-1" title="Net votes">
+                              <ThumbsUp className="h-3.5 w-3.5 text-orange-600" />
+                              {Math.max(0, issue.votes)}
+                            </span>
+                            <span className="inline-flex items-center gap-1" title="Comments">
+                              <MessageSquare className="h-3.5 w-3.5 text-blue-600" />
+                              {metrics?.comments ?? 0}
+                            </span>
+                            <span className="font-medium text-stone-500">{score}</span>
+                          </div>
+                        </div>
+                      </button>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      <section id="submit" className={`px-4 py-20 ${isMobile ? "bg-stone-50" : ""}`}>
+        <div className="mx-auto max-w-3xl text-center">
+          <h2 className="text-3xl md:text-4xl font-semibold tracking-tight">Your Voice, Your Campus</h2>
+          <p className="mt-2 text-muted-foreground">
+            IssueHive is a college issue reporting system for Nepal built around student voice, campus voices, and community engagement.
+          </p>
+          <div className="mt-6 flex justify-center">
+            <Button
+              asChild
+              className="rounded-full h-12 px-7 bg-black text-white hover:bg-orange-400/90 tracking-wide transition-colors uppercase font-medium text-[13px]"
+            >
+              <Link to="/about" aria-label="Learn how IssueHive works">
+                How It Works
+                <ArrowRight className="ml-2 h-4 w-4" />
+              </Link>
+            </Button>
+          </div>
+        </div>
+      </section>
+
+      <CommunityCTA />
+      {featuredIssue && (
+        <Suspense fallback={null}>
+          <IssueDetailDialog
+            issue={featuredIssue}
+            open
+            onOpenChange={(open) => {
+              if (!open) setFeaturedIssue(null);
+            }}
+          />
+        </Suspense>
+      )}
+      </div>
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-stone-50 relative animate-in fade-in duration-300">
@@ -273,98 +435,14 @@ const Index = () => {
   <Navbar />
 
   <main id="main" className="scroll-mt-20">
-        {/* Hero */}
-        <div className="relative min-h-[100svh]">
-          {/* Background decorative layers - only on desktop for performance */}
-          {!isMobile && (
-            <div 
-              className="absolute inset-0 z-0 pointer-events-none"
-              style={{
-                WebkitMaskImage: "linear-gradient(to bottom, rgba(0,0,0,0.85) 0%, rgba(0,0,0,1) 10%, rgba(0,0,0,1) 85%, rgba(0,0,0,0.85) 100%)",
-                maskImage: "linear-gradient(to bottom, rgba(0,0,0,0.85) 0%, rgba(0,0,0,1) 10%, rgba(0,0,0,1) 85%, rgba(0,0,0,0.85) 100%)",
-              }}
-            >
-              <Suspense fallback={null}>
-                <HiveHexParticles className="absolute inset-0 pointer-events-none" opacity={0.12} />
-                <CommunityNodes className="absolute inset-0 pointer-events-none" />
-              </Suspense>
-            </div>
-          )}
-          {!isMobile && (
-            <Suspense fallback={null}>
-              <HeroRings />
-              <AmbientDust className="absolute inset-0 z-0 pointer-events-none" />
-              <BubbleParticles className="absolute inset-0 z-0 pointer-events-none" />
-            </Suspense>
-          )}
-          <Hero />
-        </div>
-
-      {/* Below-hero content with subtle background layers */}
-  {!isMobile ? (
-    <ParticlesBackground longFade hexOpacity={0.16}>
-      {/* Stats */}
-      <div className="py-8">
-        <StatCards total={stats.total} open={stats.open} users={registeredUsers} />
-      </div>
-
-      {/* Mid CTA (replaces form section) */}
-      <section id="submit" className="px-4 py-16">
-        <div className="mx-auto max-w-3xl text-center">
-          <h2 className="text-3xl md:text-4xl font-semibold tracking-tight">Your Voice, Your Campus</h2>
-          <p className="mt-2 text-muted-foreground">
-            IssueHive is a college issue reporting system for Nepal built around student voice, campus voices, and community engagement.
-          </p>
-          <div className="mt-6 flex justify-center">
-            <Button
-              asChild
-              className="rounded-full h-12 px-7 bg-black text-white hover:bg-orange-400/90 tracking-wide transition-colors uppercase font-medium text-[13px]"
-            >
-              <Link to="/about" aria-label="Learn how IssueHive works">
-                How It Works
-                <ArrowRight className="ml-2 h-4 w-4" />
-              </Link>
-            </Button>
-          </div>
-        </div>
-      </section>
-
-      {/* Community */}
-      <CommunityCTA />
-    </ParticlesBackground>
-  ) : (
-    <>
-      {/* Stats */}
-      <div className="py-8 bg-stone-50">
-        <StatCards total={stats.total} open={stats.open} users={registeredUsers} />
-      </div>
-
-      {/* Mid CTA (replaces form section) */}
-      <section id="submit" className="px-4 py-16 bg-stone-50">
-        <div className="mx-auto max-w-3xl text-center">
-          <h2 className="text-3xl md:text-4xl font-semibold tracking-tight">Your Voice, Your Campus</h2>
-          <p className="mt-2 text-muted-foreground">
-            IssueHive is a college issue reporting system for Nepal built around student voice, campus voices, and community engagement.
-          </p>
-          <div className="mt-6 flex justify-center">
-            <Button
-              asChild
-              className="rounded-full h-12 px-7 bg-black text-white hover:bg-orange-400/90 tracking-wide transition-colors uppercase font-medium text-[13px]"
-            >
-              <Link to="/about" aria-label="Learn how IssueHive works">
-                How It Works
-                <ArrowRight className="ml-2 h-4 w-4" />
-              </Link>
-            </Button>
-          </div>
-        </div>
-      </section>
-
-      {/* Community */}
-      <CommunityCTA />
-    </>
-  )}
-      </main>
+    {isMobile ? (
+      pageSections
+    ) : (
+      <ParticlesBackground longFade hexOpacity={0.16}>
+        {pageSections}
+      </ParticlesBackground>
+    )}
+  </main>
 
       {/* Footer */}
       <SiteFooter />

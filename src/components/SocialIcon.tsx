@@ -1,10 +1,12 @@
+import { Icon } from "@iconify/react";
+
 type SocialPlatform = "github" | "x" | "linkedin" | "instagram";
 
 const icons: Record<SocialPlatform, string> = {
-  github: "https://svgl.app/library/github_light.svg",
-  x: "https://svgl.app/library/x.svg",
-  linkedin: "https://svgl.app/library/linkedin.svg",
-  instagram: "https://svgl.app/library/instagram-icon.svg",
+  github: "simple-icons:github",
+  x: "simple-icons:x",
+  linkedin: "simple-icons:linkedin",
+  instagram: "simple-icons:instagram",
 };
 
 interface SocialIconProps {
@@ -14,13 +16,10 @@ interface SocialIconProps {
 
 export default function SocialIcon({ platform, className = "h-4 w-4" }: SocialIconProps) {
   return (
-    <img
-      src={icons[platform]}
-      alt=""
+    <Icon
+      icon={icons[platform]}
       aria-hidden="true"
-      width={16}
-      height={16}
-      className={`shrink-0 object-contain ${className}`}
+      className={`shrink-0 ${className}`}
     />
   );
 }

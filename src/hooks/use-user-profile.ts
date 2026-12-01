@@ -10,6 +10,7 @@ export interface UserProfileDoc {
   updatedAt?: number;
   displayName?: string;
   username?: string;
+  email?: string | null;
   photoURL?: string;
   coverUrl?: string | null;
   bio?: string | null;
