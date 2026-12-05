@@ -24,8 +24,8 @@ export default {
 							'xs': '475px',
 						},
 			fontFamily: {
-				sans: ["Inter", ...defaultTheme.fontFamily.sans],
-				display: ["Halenoir", "Inter", ...defaultTheme.fontFamily.sans],
+				sans: ["Poppins", ...defaultTheme.fontFamily.sans],
+				display: ["Poppins", ...defaultTheme.fontFamily.sans],
 			},
 			backdropBlur: {
 				xs: '2px',
