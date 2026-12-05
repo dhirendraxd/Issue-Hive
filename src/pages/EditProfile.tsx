@@ -2,6 +2,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useAuth } from '@/hooks/use-auth';
 import { useUserProfile } from '@/hooks/use-user-profile';
+import { useSuperAdminRole } from '@/hooks/use-super-admin';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -27,6 +28,7 @@ export default function EditProfile() {
   const navigate = useNavigate();
   const { uid } = useParams();
   const { user, loading: authLoading } = useAuth();
+  const { data: isSuperAdmin, isLoading: roleLoading } = useSuperAdminRole(user?.uid);
   const queryClient = useQueryClient();
   const { data: ownerProfile, isLoading: profileLoading } = useUserProfile(user?.uid || '');
   const avatarUrl = useAvatarUrl(ownerProfile?.photoURL, user?.uid || '');
@@ -86,11 +88,16 @@ export default function EditProfile() {
       navigate('/auth', { replace: true });
       return;
     }
+    if (roleLoading) return;
+    if (isSuperAdmin) {
+      navigate('/admin', { replace: true });
+      return;
+    }
     if (uid && user.uid !== uid) {
       toast.error('You can only edit your own profile');
       navigate(`/profile/${user.uid}`, { replace: true });
     }
-  }, [user, uid, navigate, authLoading]);
+  }, [user, uid, navigate, authLoading, isSuperAdmin, roleLoading]);
 
   // Auto-save function for profile fields
   const autoSaveProfile = useCallback(async () => {
@@ -138,7 +145,7 @@ export default function EditProfile() {
     }
   }, [bio, location, college, website, github, twitter, linkedin, instagram, debouncedAutoSave]);
 
-  if (authLoading || profileLoading || !user) {
+  if (authLoading || roleLoading || profileLoading || !user || isSuperAdmin) {
     return (
       <div className="min-h-screen bg-stone-50 flex items-center justify-center">
         <Loader2 className="w-8 h-8 animate-spin text-orange-500" />

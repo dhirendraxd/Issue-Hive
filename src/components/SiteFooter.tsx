@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import SocialIcon from '@/components/SocialIcon';
 
 export default function SiteFooter() {
   return (
@@ -39,7 +40,35 @@ export default function SiteFooter() {
         <hr className="my-6 border-white/30" />
         <div className="flex flex-col md:flex-row justify-between items-center gap-4">
           <div className="text-xs text-muted-foreground">&copy; {new Date().getFullYear()} Issue-Hive — All rights reserved</div>
-          <div className="text-xs text-muted-foreground">Powered by the community, for the community</div>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span>Made by</span>
+            <a
+              href="https://dhirendrasinghdhami.com.np/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-orange-600 underline underline-offset-2 transition-colors hover:text-orange-700"
+            >
+              Dhirendra
+            </a>
+            <a
+              href="https://www.linkedin.com/in/dhirendra-singh-dhami/"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Dhirendra Singh Dhami on LinkedIn"
+              className="text-[#0A66C2] transition-colors hover:text-[#004182]"
+            >
+              <SocialIcon platform="linkedin" className="h-4 w-4" />
+            </a>
+            <a
+              href="https://github.com/dhirendraxd"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Dhirendra Singh Dhami on GitHub"
+              className="text-stone-700 transition-colors hover:text-black"
+            >
+              <SocialIcon platform="github" className="h-4 w-4" />
+            </a>
+          </div>
         </div>
       </div>
     </footer>

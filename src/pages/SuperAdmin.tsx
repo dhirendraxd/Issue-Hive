@@ -16,8 +16,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { CheckCircle, Loader2, RefreshCw, Shield, ShieldCheck, Users, MessageSquare, ThumbsUp, TrendingUp } from '@/components/icons/IconifyIcons';
+import { CheckCircle, Loader2, RefreshCw, ShieldCheck, Users, MessageSquare, ThumbsUp, TrendingUp } from '@/components/icons/IconifyIcons';
 import ParticlesBackground from '@/components/ParticlesBackground';
 
 interface AdminUser extends UserProfileDoc {
@@ -37,6 +38,7 @@ interface AdminDashboardData {
 }
 
 type StudentFilter = 'all' | 'verified' | 'unverified' | 'suspended';
+type AdminUserAction = 'verify' | 'remove-verification' | 'suspend' | 'restore-access';
 
 const issueStatusConfig = {
   received: { label: 'Received', color: '#f97316' },
@@ -169,6 +171,10 @@ export default function SuperAdmin() {
   const [search, setSearch] = useState('');
   const [studentFilter, setStudentFilter] = useState<StudentFilter>('all');
   const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
+  const [pendingUserAction, setPendingUserAction] = useState<{
+    profile: AdminUser;
+    action: AdminUserAction;
+  } | null>(null);
   const dashboard = useQuery({
     queryKey: ['super-admin-dashboard'],
     queryFn: loadAdminDashboard,
@@ -275,9 +281,6 @@ export default function SuperAdmin() {
   const updateSuspension = async (profile: AdminUser) => {
     if (!user || data?.adminIds.includes(profile.id)) return;
     const suspending = !profile.isSuspended;
-    if (suspending && !window.confirm(`Suspend ${profile.displayName || 'this user'}? Their account and existing content will be retained.`)) {
-      return;
-    }
     setUpdatingUserId(profile.id);
     try {
       await setUserSuspension(profile.id, suspending, user.uid);
@@ -291,28 +294,30 @@ export default function SuperAdmin() {
     }
   };
 
+  const confirmUserAction = async () => {
+    if (!pendingUserAction) return;
+    if (pendingUserAction.action === 'verify' || pendingUserAction.action === 'remove-verification') {
+      await updateVerification(pendingUserAction.profile);
+    } else {
+      await updateSuspension(pendingUserAction.profile);
+    }
+    setPendingUserAction(null);
+  };
+
+  const actionLabels: Record<AdminUserAction, string> = {
+    verify: 'Verify student',
+    'remove-verification': 'Remove verification',
+    suspend: 'Suspend account',
+    'restore-access': 'Restore access',
+  };
+
   return (
     <div className="min-h-screen bg-stone-50">
       <Seo title="College Admin" description="Read-only issue analytics and student account administration." path="/admin" noIndex />
       <ParticlesBackground fullPage hexOpacity={0.10}>
         <Navbar />
         <main className="mx-auto max-w-7xl px-4 pb-20 pt-32">
-          <div className="mb-6 flex flex-wrap items-start justify-between gap-4 rounded-3xl border border-white/60 bg-gradient-to-br from-white/85 via-orange-50/80 to-amber-100/60 p-6 shadow-xl shadow-orange-100/30 backdrop-blur-xl sm:p-8">
-            <div>
-              <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-orange-200/70 bg-white/70 px-3 py-1.5 text-orange-700 shadow-sm">
-                <Shield className="h-4 w-4" />
-                <span className="text-xs font-semibold uppercase tracking-wide">College administration</span>
-              </div>
-              <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Super admin panel</h1>
-              <p className="mt-2 max-w-2xl text-sm text-muted-foreground sm:text-base">
-                Your college at a glance. Track issue progress, understand community activity, and manage student trust.
-              </p>
-              <div className="mt-4 flex flex-wrap gap-2 text-xs">
-                <Badge variant="outline" className="border-orange-200 bg-white/70 text-orange-800">Issues are view-only</Badge>
-                <Badge variant="outline" className="border-blue-200 bg-white/70 text-blue-800">Student verification enabled</Badge>
-                <Badge variant="outline" className="border-stone-200 bg-white/70 text-stone-700">Account actions retain existing content</Badge>
-              </div>
-            </div>
+          <div className="mb-4 flex justify-end">
             <Button variant="outline" className="rounded-full bg-white/80" onClick={() => dashboard.refetch()} disabled={dashboard.isFetching}>
               <RefreshCw className={`mr-2 h-4 w-4 ${dashboard.isFetching ? 'animate-spin' : ''}`} />
               Refresh analytics
@@ -572,16 +577,22 @@ export default function SuperAdmin() {
                             <Button
                               size="sm"
                               variant={profile.isVerified ? 'outline' : 'default'}
-                              onClick={() => void updateVerification(profile)}
+                              onClick={() => setPendingUserAction({
+                                profile,
+                                action: profile.isVerified ? 'remove-verification' : 'verify',
+                              })}
                               disabled={busy}
                             >
-                              {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle className="mr-2 h-4 w-4" />}
+                              <CheckCircle className="mr-2 h-4 w-4" />
                               {profile.isVerified ? 'Remove verification' : 'Verify student'}
                             </Button>
                             <Button
                               size="sm"
                               variant={profile.isSuspended ? 'outline' : 'destructive'}
-                              onClick={() => void updateSuspension(profile)}
+                              onClick={() => setPendingUserAction({
+                                profile,
+                                action: profile.isSuspended ? 'restore-access' : 'suspend',
+                              })}
                               disabled={busy}
                             >
                               {profile.isSuspended ? 'Restore access' : 'Suspend account'}
@@ -599,6 +610,115 @@ export default function SuperAdmin() {
             </>
           ) : null}
         </main>
+        <Dialog
+          open={pendingUserAction !== null}
+          onOpenChange={(open) => {
+            if (!open && !updatingUserId) setPendingUserAction(null);
+          }}
+        >
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+            {pendingUserAction && (() => {
+              const { profile, action } = pendingUserAction;
+              const userIssues = data?.issues.filter((issue) => issue.createdBy === profile.id) ?? [];
+              const joinedAt = profile.createdAt
+                ? new Date(typeof profile.createdAt === 'string' ? profile.createdAt : timestampToMillis(profile.createdAt))
+                    .toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+                : 'Not provided';
+              const isSuspending = action === 'suspend';
+              const isUpdating = updatingUserId === profile.id;
+
+              return (
+                <>
+                  <DialogHeader>
+                    <DialogTitle>Review student details</DialogTitle>
+                    <DialogDescription>
+                      Review this account before you {action === 'verify' ? 'verify the student' : action === 'remove-verification' ? 'remove verification' : action === 'suspend' ? 'suspend the account' : 'restore account access'}.
+                    </DialogDescription>
+                  </DialogHeader>
+
+                  <div className="space-y-5">
+                    <div className="rounded-xl border bg-stone-50/80 p-4">
+                      <p className="text-lg font-semibold">{profile.displayName || profile.username || 'Unnamed account'}</p>
+                      <p className="mt-1 break-all text-sm text-muted-foreground">{profile.email || 'Email not provided'}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">User ID: {profile.id}</p>
+                    </div>
+
+                    <dl className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <dt className="text-xs font-medium text-muted-foreground">Username</dt>
+                        <dd className="mt-1 text-sm">{profile.username ? `@${profile.username}` : 'Not provided'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium text-muted-foreground">College</dt>
+                        <dd className="mt-1 text-sm">{profile.college || 'Not provided'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium text-muted-foreground">Location</dt>
+                        <dd className="mt-1 text-sm">{profile.location || 'Not provided'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium text-muted-foreground">Account created</dt>
+                        <dd className="mt-1 text-sm">{joinedAt}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium text-muted-foreground">Issues submitted</dt>
+                        <dd className="mt-1 text-sm">{userIssues.length}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium text-muted-foreground">Resolved issues</dt>
+                        <dd className="mt-1 text-sm">{userIssues.filter((issue) => issue.status === 'resolved').length}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium text-muted-foreground">Student verification</dt>
+                        <dd className="mt-1 text-sm">{profile.isVerified ? 'Verified' : 'Not verified'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium text-muted-foreground">Account access</dt>
+                        <dd className="mt-1 text-sm">{profile.isSuspended ? 'Suspended' : 'Active'}</dd>
+                      </div>
+                    </dl>
+
+                    {profile.bio && (
+                      <div>
+                        <p className="text-xs font-medium text-muted-foreground">About</p>
+                        <p className="mt-1 whitespace-pre-wrap text-sm">{profile.bio}</p>
+                      </div>
+                    )}
+                    <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                      {isSuspending
+                        ? 'Suspending blocks this account from using IssueHive. Existing issues and other content will be retained.'
+                        : action === 'verify'
+                          ? 'Verification adds a verified student badge to this account.'
+                          : action === 'remove-verification'
+                            ? 'Removing verification takes away the verified student badge.'
+                            : 'Restoring access allows this account to use IssueHive again.'}
+                    </p>
+                  </div>
+
+                  <DialogFooter className="gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setPendingUserAction(null)}
+                      disabled={isUpdating}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={isSuspending ? 'destructive' : 'default'}
+                      onClick={() => void confirmUserAction()}
+                      disabled={isUpdating}
+                    >
+                      {isUpdating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                      {isUpdating ? 'Updating...' : actionLabels[action]}
+                    </Button>
+                  </DialogFooter>
+                </>
+              );
+            })()}
+          </DialogContent>
+        </Dialog>
       </ParticlesBackground>
     </div>
   );

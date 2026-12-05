@@ -1,10 +1,12 @@
 import { Navigate } from "react-router-dom";
 import { useAuth } from "@/hooks/use-auth";
+import { useSuperAdminRole } from "@/hooks/use-super-admin";
 
 export default function Dashboard() {
   const { user, loading } = useAuth();
+  const { data: isSuperAdmin, isLoading: roleLoading } = useSuperAdminRole(user?.uid);
 
-  if (loading) {
+  if (loading || (user && roleLoading)) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-stone-50">
         <div className="text-center">
@@ -15,5 +17,5 @@ export default function Dashboard() {
     );
   }
 
-  return <Navigate to={user ? `/u/${user.uid}` : "/auth"} replace />;
+  return <Navigate to={user ? (isSuperAdmin ? "/admin" : `/u/${user.uid}`) : "/auth"} replace />;
 }

@@ -1,4 +1,4 @@
-import { useParams, Link, useSearchParams, useNavigate } from 'react-router-dom';
+import { useParams, Link, useSearchParams, useNavigate, Navigate } from 'react-router-dom';
 import { useState, useMemo, useEffect } from 'react';
 import { useIssuesFirebase } from '@/hooks/use-issues-firebase';
 import { useAuth } from '@/hooks/use-auth';
@@ -191,6 +191,7 @@ export default function UserProfile() {
   // Get user profile data
   const { data: ownerProfile, isLoading: profileLoading } = useUserProfile(uid || '');
   const { data: isSuperAdmin = false, isLoading: isAdminRoleLoading } = useSuperAdminRole(user?.uid);
+  const { data: isProfileAdmin, isLoading: profileAdminRoleLoading } = useSuperAdminRole(uid || undefined, isSuperAdmin);
   
   const avatarUrl = useAvatarUrl(ownerProfile?.photoURL, uid || '');
 
@@ -582,7 +583,7 @@ export default function UserProfile() {
   };
 
   // Show loading state while critical data loads
-  if (isLoading || profileLoading) {
+  if (isLoading || profileLoading || isAdminRoleLoading || profileAdminRoleLoading) {
     return (
       <div className="min-h-screen bg-stone-50">
         <Navbar />
@@ -596,6 +597,10 @@ export default function UserProfile() {
         </main>
       </div>
     );
+  }
+
+  if (isProfileAdmin) {
+    return <Navigate to={isSuperAdmin && user?.uid === uid ? '/admin' : '/'} replace />;
   }
 
   return (
