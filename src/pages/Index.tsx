@@ -84,9 +84,7 @@ function Hero() {
           transition={{ duration: 0.8, ease: "easeOut" }}
         >
           <h1 className="text-4xl md:text-6xl font-display font-semibold tracking-tight leading-tight">
-            Student Voice Platform for
-            <br />
-            Campus Issue Reporting
+            Turning Campus Concerns into Action.
           </h1>
           <p className="flex h-16 max-w-2xl items-center justify-center text-xs leading-5 text-muted-foreground/90 md:text-sm md:leading-6">
             <span aria-hidden="true">{typedTagline}</span>
